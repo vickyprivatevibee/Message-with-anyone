@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Room‑Code P2P Chat — with Voice & Files</title>
+  <style>
+    :root { --bg:#0f172a; --panel:#111827cc; --muted:#94a3b8; --text:#e2e8f0; --accent:#22d3ee; --accent-2:#38bdf8; --error:#f87171; --ok:#34d399; }
+    *{box-sizing:border-box} html,body{height:100%} body{margin:0;font-family:system-ui,Segoe UI,Roboto,Arial;background:radial-gradient(1200px 800px at 80% -10%,#0b122480 0%,#0b122400 60%),radial-gradient(1000px 700px at -10% 110%,#04283a80 0%,#04283a00 60%),var(--bg);color:var(--text);display:grid;place-items:center;padding:20px}
+    .app{width:min(1100px,100%);display:grid;gap:16px;grid-template-columns:360px 1fr}
+    .card{background:var(--panel);border:1px solid #1f2937;border-radius:16px;padding:16px;backdrop-filter:blur(6px);box-shadow:0 10px 30px #0006}
+    h1{margin:0 0 8px;font-weight:800;font-size:clamp(20px,3vw,26px)} p,li{color:var(--muted)} .row{display:flex;gap:8px;align-items:center}
+    .btn{appearance:none;border:0;border-radius:12px;padding:10px 14px;background:linear-gradient(135deg,var(--accent),var(--accent-2));color:#001219;font-weight:700;cursor:pointer}
+    .btn.secondary{background:#1f2937;color:var(--text);box-shadow:inset 0 0 0 1px #334155}.btn:disabled{opacity:.5;cursor:not-allowed}
+    textarea,input[type=text]{width:100%;background:#0b1220;color:var(--text);border:1px solid #334155;border-radius:12px;padding:10px 12px}
+    textarea{min-height:120px;resize:vertical}.small{font-size:12px}.status{font-size:12px;padding:6px 10px;border-radius:999px;display:inline-flex;align-items:center;gap:6px;background:#0b1220;border:1px solid #334155}
+    .dot{width:8px;height:8px;border-radius:50%;display:inline-block}.dot.gray{background:#64748b}.dot.green{background:var(--ok)}.dot.red{background:var(--error)}
+    .chat{height:540px;display:grid;grid-template-rows:1fr auto;gap:8px}.messages{overflow:auto;background:#0b1220;border:1px solid #334155;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px}
+    .msg{max-width:75%;padding:10px 12px;border-radius:14px;white-space:pre-wrap;word-wrap:break-word}.me{align-self:flex-end;background:#1e293b;border:1px solid #334155}.peer{align-self:flex-start;background:#0f766e33;border:1px solid #115e59}
+    .composer{display:grid;grid-template-columns:1fr auto;gap:8px}
+    .section-title{font-weight:700;margin:12px 0 8px;opacity:.9}.copy-row{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:start}.notice{font-size:12px;color:#cbd5e1;background:#0b1220;border:1px dashed #334155;padding:8px 10px;border-radius:10px}
+    .attachments{display:flex;gap:8px;align-items:center}
+    .file-item{display:flex;gap:8px;align-items:center;background:#06202a;padding:6px 8px;border-radius:8px;border:1px solid #12323a}
+    progress{width:100%}
+    @media(max-width:900px){.app{grid-template-columns:1fr}.chat{height:60vh}}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <section class="card">
+      <h1>Room‑Code P2P Chat — Voice & Files</h1>
+      <div class="row" style="justify-content:space-between;margin-bottom:8px">
+        <span class="status"><span id="statusDot" class="dot gray"></span><span id="statusText">Idle</span></span>
+        <button id="resetBtn" class="btn secondary" title="Start over">Reset</button>
+      </div>
+      <p class="small">No login. Share an Offer/Answer code. Added: microphone streaming and file/photo transfer over the data channel.</p>
+
+      <div class="section">
+        <div class="section-title">1) Create a Room (Person A)</div>
+        <div class="row" style="gap:8px">
+          <button id="createBtn" class="btn">Create Room</button>
+          <button id="copyOfferBtn" class="btn secondary" disabled>Copy Offer Code</button>
+        </div>
+        <div class="copy-row" style="margin-top:8px">
+          <textarea id="offerOut" placeholder="Offer code will appear here" readonly></textarea>
+          <button id="clearOffer" class="btn secondary" title="Clear">Clear</button>
+        </div>
+        <div class="section-title">2) Paste Answer Code from Person B</div>
+        <div class="copy-row">
+          <textarea id="answerIn" placeholder="Paste answer code here"></textarea>
+          <button id="connectBtn" class="btn" disabled>Connect</button>
+        </div>
+      </div>
+
+      <hr style="border:0;border-top:1px solid #334155;margin:14px 0" />
+
+      <div class="section">
+        <div class="section-title">Join a Room (Person B)</div>
+        <div class="notice">Paste Person A's Offer Code below, click <b>Generate Answer</b>, then send the Answer Code back to Person A.</div>
+        <div class="copy-row" style="margin-top:8px">
+          <textarea id="offerIn" placeholder="Paste offer code from Person A"></textarea>
+          <button id="genAnswerBtn" class="btn">Generate Answer</button>
+        </div>
+        <div class="copy-row" style="margin-top:8px">
+          <textarea id="answerOut" placeholder="Answer code will appear here" readonly></textarea>
+          <button id="copyAnswerBtn" class="btn secondary" disabled>Copy Answer Code</button>
+        </div>
+      </div>
+
+      <p class="small" style="margin-top:12px">Tip: Codes include SDP + ICE. Share privately. If connection fails on strict networks, try a hotspot.</p>
+    </section>
+
+    <section class="card chat">
+      <div id="messages" class="messages" aria-live="polite"></div>
+
+      <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">
+        <div class="attachments">
+          <label class="file-item">
+            <input id="fileInput" type="file" style="display:none" />
+            <span id="fileBtn" class="btn secondary">Attach File</span>
+          </label>
+          <button id="micBtn" class="btn secondary">Start Mic</button>
+        </div>
+        <audio id="remoteAudio" autoplay playsinline style="display:none"></audio>
+      </div>
+
+      <div class="composer">
+        <input id="input" type="text" placeholder="Type a message and hit Enter" disabled />
+        <button id="sendBtn" class="btn" disabled>Send</button>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    // Helpers
+    const $ = s => document.querySelector(s);
+    const enc = obj => btoa(unescape(encodeURIComponent(JSON.stringify(obj))));
+    const dec = str => JSON.parse(decodeURIComponent(escape(atob(str))));
+    function setStatus(lbl, color='gray'){ $('#statusText').textContent = lbl; const dot = $('#statusDot'); dot.className = 'dot ' + color; }
+    function addMsg(text, who){ const m = document.createElement('div'); m.className = 'msg ' + (who==='me'?'me':'peer'); m.textContent = text; $('#messages').appendChild(m); $('#messages').scrollTop = $('#messages').scrollHeight; }
+
+    // WebRTC
+    let pc = null, dc = null; let localStream = null; const iceServers = [{ urls: ['stun:stun.l.google.com:19302','stun:stun1.l.google.com:19302'] }];
+
+    function newPeer(){ if(pc){ try{ pc.close(); }catch{} } pc = new RTCPeerConnection({ iceServers });
+      pc.oniceconnectionstatechange = () => { const s = pc.iceConnectionState; if(s==='connected'||s==='completed'){ setStatus('Connected','green'); enableChatUI(true); } else if(s==='disconnected'||s==='failed'){ setStatus('Disconnected','red'); enableChatUI(false); } else setStatus(s, 'gray'); };
+      pc.ondatachannel = e => attachDataChannel(e.channel);
+      pc.ontrack = (ev) => { // remote audio
+        const remoteAudio = $('#remoteAudio'); remoteAudio.srcObject = ev.streams[0]; remoteAudio.style.display = 'inline-block'; }
+      return pc; }
+
+    function attachDataChannel(channel){ dc = channel; dc.binaryType = 'arraybuffer';
+      dc.onopen = () => { setStatus('Connected','green'); enableChatUI(true); addMsg('[System] Data channel open', 'peer'); };
+      dc.onclose = () => { setStatus('Closed','red'); enableChatUI(false); addMsg('[System] Data channel closed', 'peer'); };
+      dc.onmessage = (e) => handleData(e.data);
+    }
+
+    async function waitIceComplete(){ if(pc.iceGatheringState === 'complete') return; await new Promise(res => { const cb = () => { if(pc.iceGatheringState === 'complete'){ pc.removeEventListener('icegatheringstatechange', cb); res(); } }; pc.addEventListener('icegatheringstatechange', cb); }); }
+
+    // Offer / Answer logic (same manual copy/paste signaling)
+    $('#createBtn').addEventListener('click', async () => {
+      try{
+        setStatus('Creating room...','gray'); newPeer();
+        const channel = pc.createDataChannel('chat'); attachDataChannel(channel);
+        // if user already allowed mic, add tracks
+        if(localStream){ for(const t of localStream.getTracks()) pc.addTrack(t, localStream); }
+        const offer = await pc.createOffer(); await pc.setLocalDescription(offer); await waitIceComplete();
+        $('#offerOut').value = enc({ type:'offer', sdp: pc.localDescription.sdp }); $('#copyOfferBtn').disabled = false; $('#connectBtn').disabled = false; setStatus('Room created — send Offer code','gray');
+      }catch(err){ console.error(err); alert(err.message); setStatus('Error','red'); }
+    });
+    $('#copyOfferBtn').addEventListener('click', ()=>{ $('#offerOut').select(); document.execCommand('copy'); });
+    $('#clearOffer').addEventListener('click', ()=>{ $('#offerOut').value=''; $('#copyOfferBtn').disabled=true; });
+
+    $('#connectBtn').addEventListener('click', async ()=>{
+      try{
+        const txt = $('#answerIn').value.trim(); if(!txt) return alert('Paste Answer Code'); const data = dec(txt); if(data.type!=='answer') throw new Error('Not an answer'); await pc.setRemoteDescription({ type:'answer', sdp: data.sdp }); setStatus('Connecting...','gray');
+      }catch(err){ console.error(err); alert(err.message); setStatus('Failed','red'); }
+    });
+
+    $('#genAnswerBtn').addEventListener('click', async ()=>{
+      try{
+        const txt = $('#offerIn').value.trim(); if(!txt) return alert('Paste Offer Code'); const data = dec(txt); if(data.type!=='offer') throw new Error('Not an offer'); newPeer(); // add mic tracks if available
+        if(localStream){ for(const t of localStream.getTracks()) pc.addTrack(t, localStream); }
+        await pc.setRemoteDescription({ type:'offer', sdp: data.sdp }); const answer = await pc.createAnswer(); await pc.setLocalDescription(answer); await waitIceComplete(); $('#answerOut').value = enc({ type:'answer', sdp: pc.localDescription.sdp }); $('#copyAnswerBtn').disabled = false; setStatus('Answer ready — send to Person A','gray');
+      }catch(err){ console.error(err); alert(err.message); setStatus('Error','red'); }
+    });
+    $('#copyAnswerBtn').addEventListener('click', ()=>{ $('#answerOut').select(); document.execCommand('copy'); });
+
+    // Chat UI
+    function enableChatUI(on){ $('#input').disabled = !on; $('#sendBtn').disabled = !on; $('#fileBtn').disabled = !on; }
+    function sendText(){ const t = $('#input').value.trim(); if(!t || !dc || dc.readyState!=='open') return; dc.send(JSON.stringify({ type:'text', text: t })); addMsg(t,'me'); $('#input').value=''; }
+    $('#sendBtn').addEventListener('click', sendText); $('#input').addEventListener('keydown', e=>{ if(e.key==='Enter'&&!e.shiftKey){ e.preventDefault(); sendText(); } });
+
+    // File transfer over datachannel (chunked)
+    const CHUNK_SIZE = 64 * 1024; // 64KB
+    let incomingFiles = {};
+
+    $('#fileBtn').addEventListener('click', ()=> $('#fileInput').click());
+    $('#fileInput').addEventListener('change', async (e)=>{
+      const f = e.target.files[0]; if(!f) return; if(!dc || dc.readyState!=='open') return alert('Not connected');
+      // send meta
+      const meta = { type:'file-meta', name: f.name, size: f.size, mime: f.type };
+      dc.send(JSON.stringify(meta));
+      addMsg(`[System] Sending file: ${f.name} (${f.size} bytes)`,'me');
+      // stream file in chunks
+      const stream = f.stream(); const reader = stream.getReader();
+      let sent = 0;
+      while(true){ const { done, value } = await reader.read(); if(done) break; // value is Uint8Array
+        // send as ArrayBuffer with a small header specifying it's binary chunk
+        dc.send(value.buffer);
+        sent += value.byteLength;
+        // optional: show progress in chat by editing last message -- keep simple: send progress messages
+      }
+      // signal end
+      dc.send(JSON.stringify({ type:'file-end', name: f.name }));
+      addMsg(`[System] File sent: ${f.name}`,'me');
+      e.target.value = '';
+    });
+
+    async function handleData(data){
+      // string = control JSON; ArrayBuffer = file chunk
+      if(typeof data === 'string'){
+        try{
+          const obj = JSON.parse(data);
+          if(obj.type === 'text'){ addMsg(obj.text, 'peer'); }
+          else if(obj.type === 'file-meta'){ // prepare receiver
+            incomingFiles[obj.name] = { meta: obj, chunks: [], received: 0 };
+            addMsg(`[System] Incoming file: ${obj.name} (${obj.size} bytes)`, 'peer');
+          } else if(obj.type === 'file-end'){ const info = incomingFiles[obj.name]; if(info){ const blob = new Blob(info.chunks, { type: info.meta.mime || 'application/octet-stream' }); // show
+              if(info.meta.mime && info.meta.mime.startsWith('image/')){
+                const url = URL.createObjectURL(blob); const img = document.createElement('img'); img.src = url; img.style.maxWidth = '240px'; img.style.borderRadius = '8px'; const wrapper = document.createElement('div'); wrapper.className = 'msg peer'; wrapper.appendChild(img); $('#messages').appendChild(wrapper);
+              } else {
+                // create download link
+                const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = info.meta.name; a.textContent = `Download ${info.meta.name}`; a.className = 'msg peer'; $('#messages').appendChild(a);
+              }
+              $('#messages').scrollTop = $('#messages').scrollHeight; delete incomingFiles[obj.name]; addMsg(`[System] Received file: ${obj.name}`,'peer'); }
+          }
+        }catch(err){ console.error('JSON parse', err); }
+      } else if(data instanceof ArrayBuffer){
+        // find the most recent incoming file (simple approach)
+        const keys = Object.keys(incomingFiles); if(!keys.length) return console.warn('No incoming file meta'); const last = incomingFiles[keys[0]]; last.chunks.push(new Uint8Array(data)); last.received += data.byteLength;
+      } else if(data instanceof Blob){ // just in case
+        const text = await data.text(); handleData(text);
+      }
+    }
+
+    // Microphone handling
+    let micOn = false;
+    $('#micBtn').addEventListener('click', async ()=>{
+      if(!micOn){ try{ localStream = await navigator.mediaDevices.getUserMedia({ audio:true }); // add tracks to peer connection if exists
+          $('#micBtn').textContent = 'Mic On'; micOn = true; // attach to pc if exists
+          if(pc){ for(const t of localStream.getTracks()) pc.addTrack(t, localStream); }
+          // show local preview muted to avoid echo (optional)
+        }catch(err){ alert('Microphone access denied or unavailable'); console.error(err); }
+      } else {
+        if(localStream){ for(const t of localStream.getTracks()) t.stop(); localStream = null; }
+        $('#micBtn').textContent = 'Start Mic'; micOn = false;
+      }
+    });
+
+    // Reset
+    $('#resetBtn').addEventListener('click', ()=>{
+      try{ if(pc) pc.close(); }catch{} pc=null; dc=null; if(localStream){ for(const t of localStream.getTracks()) t.stop(); localStream=null; }
+      $('#offerOut').value=''; $('#answerOut').value=''; $('#offerIn').value=''; $('#answerIn').value=''; $('#copyOfferBtn').disabled=true; $('#copyAnswerBtn').disabled=true; $('#connectBtn').disabled=true; enableChatUI(false); setStatus('Idle','gray'); $('#messages').innerHTML='';
+    });
+
+    // Initial state
+    enableChatUI(false); setStatus('Idle','gray');
+  </script>
+</body>
+</html>
